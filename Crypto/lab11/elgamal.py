@@ -79,7 +79,7 @@ class Elgamal:
     def sign(
         self,
         message: int,
-        p: int | None = None
+        p: int
     ) -> Tuple[Element, int]:
         """Генерирует цифровую подпись сообщения M, переданного в закодированном (числовом) формате
 
@@ -93,11 +93,7 @@ class Elgamal:
             if math.gcd(k, self.ord) == 1:
                 break
             
-        # Если p передали, значит без восстановления
-        if p:
-            M = h(message, p)
-        else:
-            M = message
+        M = h(message, p)
         if not(1 <= M < self.ord):
             raise ValueError("Десятичное представление сообщения не вмещается в порядок")
             
@@ -113,12 +109,9 @@ class Elgamal:
         self,
         signature: Tuple[int | Element, int | Element],
         message: int | None,
-        p: int | None = None
+        p: int
     ) -> bool:
-        if p:
-            M = h(message, p)
-        else:
-            M = message
+        M = h(message, p)
         R, S = signature
         R_int = int(R)
         V1 = (self.Y ** R_int) * (R ** S)

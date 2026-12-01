@@ -14,6 +14,11 @@ class Field(ABC):
         """
         pass
     
+    def find_subgroup_generator(self, q: int):
+        """Поиск генератора подгруппы GF(q)
+        """
+        pass
+    
     @abstractmethod
     def _find_primitive(self):
         """Поиск образующего элемента"""

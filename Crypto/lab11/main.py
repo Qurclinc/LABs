@@ -1,10 +1,17 @@
 import json
 from elgamal import Elgamal
+from nr import NR
 from element import Element
 from core.finite import Finite
 from core.galois import Galois
 from constants import OUTPUT_DIR
 from utils import clear, encode_text, decode_text
+
+
+NR_PUB = "nr_pubkey"
+NR_PRIV = "nr_privkey"
+EG_PUB = "pubkey"
+EG_PRIV = "privkey"
 
 
 def choose_lang() -> str:
@@ -23,7 +30,7 @@ def choose_field():
     print("2) Поле многочленов Галуа GF(p^m)")
     print("============================")
     f_type = input("$ ")
-    
+
     if f_type == "1":
         p = int(input("Введите простое число p: "))
         return Finite(p)
@@ -34,21 +41,21 @@ def choose_field():
         raise ValueError("Неверный тип поля")
 
 
-def load_field_from_pubkey(pub_name: str = "pubkey"):
-    """Автоматически определяет и восстанавливает поле из файла публичного ключа"""
+def load_scheme_from_pubkey(use_nr: bool):
+    """Определяет поле и загружает нужную схему (NR или Elgamal) из файла публичного ключа"""
+    pub_name = NR_PUB if use_nr else EG_PUB
     with open(f"{OUTPUT_DIR}/{pub_name}.json", "r", encoding="utf-8") as f:
         data = json.load(f)
-    
+
     q = data["q"]
-    # Если G в json — это список, значит это поле Галуа, иначе — поле чисел
     if isinstance(data["G"], list):
         field = Galois(q)
     else:
         field = Finite(q)
-        
-    eg = Elgamal(field)
-    eg.load_pubkey(pub_name)
-    return eg
+
+    scheme = NR(field) if use_nr else Elgamal(field)
+    scheme.load_pubkey(pub_name)
+    return scheme
 
 
 def menu():
@@ -66,12 +73,20 @@ def menu():
 def submenu():
     clear()
     print("============================")
-    print("1) С восстановлением (подписывается само M)")
-    print("2) Без восстановления (подписывается хеш h(M))")
+    print("1) С восстановлением (Nyberg-Rueppel, NR)")
+    print("2) Без восстановления (Эль-Гамаль, хеш h(M))")
     print("...")
     print("0) Назад")
     print("============================")
     print("$ ", end="")
+
+
+def ask_subchoice() -> int:
+    submenu()
+    try:
+        return int(input())
+    except ValueError:
+        return -1
 
 
 def main():
@@ -84,97 +99,138 @@ def main():
 
         match choice:
             case 1:
+                subchoice = ask_subchoice()
+                if subchoice == 0:
+                    continue
+                if subchoice not in (1, 2):
+                    print("Неверный выбор режима")
+                    input("Нажмите Enter для продолжения...")
+                    continue
+
                 try:
                     field = choose_field()
-                    eg = Elgamal(field)
-                    eg.genereate_keys()
-                    eg.save_keys()
-                    print(f"Ключи успешно сгенерированы и сохранены (Порядок группы: {eg.ord})")
-                    del eg
+                    if subchoice == 1:
+                        cr = NR(field)
+                        cr.genereate_keys()
+                        cr.save_keys(NR_PUB, NR_PRIV)
+                        print(
+                            f"Ключи NR сгенерированы и сохранены "
+                            f"(Порядок поля: {cr.ord}, подгруппа q: {cr.q})"
+                        )
+                    else:
+                        eg = Elgamal(field)
+                        eg.genereate_keys()
+                        eg.save_keys(EG_PUB, EG_PRIV)
+                        print(f"Ключи ElGamal сгенерированы и сохранены (Порядок группы: {eg.ord})")
                 except (TypeError, ValueError) as ex:
                     print(f"Ошибка параметров поля: {ex}")
 
             case 2:
-                submenu()
-                subchoice = int(input())
+                subchoice = ask_subchoice()
                 if subchoice == 0:
-                    print("Назад...")
+                    continue
+                if subchoice not in (1, 2):
+                    print("Неверный выбор режима")
+                    input("Нажмите Enter для продолжения...")
                     continue
 
+                use_nr = subchoice == 1
                 try:
-                    eg = load_field_from_pubkey()
-                    eg.load_privkey()
+                    scheme = load_scheme_from_pubkey(use_nr=use_nr)
+                    scheme.load_privkey(NR_PRIV if use_nr else EG_PRIV)
                 except (FileNotFoundError, KeyError):
-                    print("Ошибка загрузки ключей. Сначала сгенерируйте их (пункт 1)")
-                    input()
+                    print("Ошибка загрузки ключей. Сначала сгенерируйте их для выбранного режима (пункт 1)")
+                    input("Нажмите Enter для продолжения...")
                     continue
 
                 message = input("Введите сообщение: ")
                 lang = choose_lang()
                 encoded_msg = encode_text(message, lang=lang)
-                
-                p = int(input("Введите простое p (для функции h(M)): ")) if subchoice == 2 else None
-                msg_name = input("Введите название файла для сохранения сообщения: ")
-                sign_name = input("Введите название файла для сохранения подписи: ")
 
                 try:
-                    R, S = eg.sign(encoded_msg, p=p)
-                    
-                    # Сохраняем исходное сообщение (как в RSA)
-                    with open(f"{OUTPUT_DIR}/{msg_name}", "w", encoding="utf-8") as f_msg:
-                        f_msg.write(message)
-                        
-                    # Сохраняем пару (R, S) в JSON, так как R может быть многочленом (списком)
-                    sign_data = {"R": R.value, "S": S}
-                    with open(f"{OUTPUT_DIR}/{sign_name}.json", "w", encoding="utf-8") as f_sign:
-                        json.dump(sign_data, f_sign, indent=4)
-                        
-                    print(f"Сообщение сохранено и подписано! R = {R}, S = {S}")
+                    if use_nr:
+                        sign_name = input("Введите название файла для сохранения подписи: ")
+                        R_sig, S_sig = scheme.sign(encoded_msg)
+
+                        sign_data = {"R": R_sig.value, "S": S_sig}
+                        with open(f"{OUTPUT_DIR}/{sign_name}.json", "w", encoding="utf-8") as f_sign:
+                            json.dump(sign_data, f_sign, indent=4)
+
+                        print(f"Сообщение подписано (NR, встроено в подпись)! R = {R_sig}, S = {S_sig}")
+                    else:
+                        p = int(input("Введите простое p (для функции h(M)): "))
+                        msg_name = input("Введите название файла для сохранения сообщения: ")
+                        sign_name = input("Введите название файла для сохранения подписи: ")
+                        R_sig, S_sig = scheme.sign(encoded_msg, p=p)
+
+                        with open(f"{OUTPUT_DIR}/{msg_name}", "w", encoding="utf-8") as f_msg:
+                            f_msg.write(message)
+
+                        sign_data = {"R": R_sig.value, "S": S_sig}
+                        with open(f"{OUTPUT_DIR}/{sign_name}.json", "w", encoding="utf-8") as f_sign:
+                            json.dump(sign_data, f_sign, indent=4)
+
+                        print(f"Сообщение сохранено и подписано (ElGamal)! R = {R_sig}, S = {S_sig}")
                 except ValueError as ex:
                     print(f"Ошибка при подписании: {ex}")
-                del eg
 
             case 3:
-                submenu()
-                subchoice = int(input())
+                subchoice = ask_subchoice()
                 if subchoice == 0:
-                    print("Назад...")
+                    continue
+                if subchoice not in (1, 2):
+                    print("Неверный выбор режима")
+                    input("Нажмите Enter для продолжения...")
                     continue
 
+                use_nr = subchoice == 1
                 try:
-                    eg = load_field_from_pubkey()
+                    scheme = load_scheme_from_pubkey(use_nr=use_nr)
                 except (FileNotFoundError, KeyError):
-                    print("Ошибка файла с публичным ключом")
-                    input()
+                    print("Ошибка файла с публичным ключом. Сначала сгенерируйте ключи для выбранного режима")
+                    input("Нажмите Enter для продолжения...")
                     continue
 
                 lang = choose_lang()
-                p = int(input("Введите простое p (для функции h(M)): ")) if subchoice == 2 else None
-                msg_name = input("Введите название файла для чтения сообщения: ")
-                sign_name = input("Введите название файла для чтения подписи: ")
 
                 try:
-                    with (
-                        open(f"{OUTPUT_DIR}/{msg_name}", "r", encoding="utf-8") as f_msg,
-                        open(f"{OUTPUT_DIR}/{sign_name}.json", "r", encoding="utf-8") as f_sign
-                    ):
-                        M = encode_text(f_msg.read(), lang=lang)
-                        sign_data = json.load(f_sign)
-                        
-                        # Восстанавливаем R как Element того же поля
-                        R = Element(sign_data["R"], eg.field)
-                        S = sign_data["S"]
+                    if use_nr:
+                        sign_name = input("Введите название файла для чтения подписи: ")
+                        with open(f"{OUTPUT_DIR}/{sign_name}.json", "r", encoding="utf-8") as f_sign:
+                            sign_data = json.load(f_sign)
 
-                        is_valid, msg = eg.verify((R, S), M, p=p)
-                        # if is_valid:
-                        #     print(f"Исходное сообщение: {M}")
-                        #     print(f"Восстановленное сообщение: {msg}")
-                        print("Подпись совпадает" if is_valid else "Подпись отличается")
+                        R_sig = Element(sign_data["R"], scheme.field)
+                        S_sig = sign_data["S"]
+
+                        recovered_m = scheme.verify((R_sig, S_sig))
+                        if recovered_m is None or recovered_m is False:
+                            print("Подпись недействительна (проверка избыточности не пройдена)")
+                        else:
+                            decoded_text = decode_text(recovered_m, lang=lang)
+                            print("Подпись верна!")
+                            print(f"Восстановленное число M: {recovered_m}")
+                            print(f"Восстановленное сообщение: {decoded_text}")
+                    else:
+                        p = int(input("Введите простое p (для функции h(M)): "))
+                        msg_name = input("Введите название файла для чтения сообщения: ")
+                        sign_name = input("Введите название файла для чтения подписи: ")
+
+                        with (
+                            open(f"{OUTPUT_DIR}/{msg_name}", "r", encoding="utf-8") as f_msg,
+                            open(f"{OUTPUT_DIR}/{sign_name}.json", "r", encoding="utf-8") as f_sign,
+                        ):
+                            M = encode_text(f_msg.read(), lang=lang)
+                            sign_data = json.load(f_sign)
+
+                            R_sig = Element(sign_data["R"], scheme.field)
+                            S_sig = sign_data["S"]
+
+                            is_valid, _ = scheme.verify((R_sig, S_sig), M, p=p)
+                            print("Подпись совпадает" if is_valid else "Подпись отличается")
                 except FileNotFoundError:
                     print("Отсутствует файл сообщения или подписи. Перепроверьте название")
                 except ValueError as ex:
-                    print(f"Ошибка данных: {ex}")
-                del eg
+                    print(f"Подпись недействительна или ошибка данных: {ex}")
 
             case 0:
                 print("Выход...")
@@ -182,6 +238,7 @@ def main():
 
             case _:
                 print("Неизвестная команда")
+
         input("Нажмите Enter для продолжения...")
 
 

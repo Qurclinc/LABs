@@ -9,7 +9,6 @@ from core.finite import Finite
 from core.galois import Galois
 from utils import bin_pow
 
-# Если установлен PyCryptodome (как в исходном проекте), используем его isPrime
 try:
     from Crypto.Util.number import isPrime as _crypto_is_prime
 except ImportError:
@@ -21,12 +20,12 @@ except ImportError:
 # =============================================================================
 
 def field_degree(field: Finite | Galois) -> int:
-    """Возвращает степень расширения m (1 для Finite, field.m для Galois)."""
+    """Возвращает степень расширения m (1 для Finite, field.m для Galois)"""
     return field.m if isinstance(field, Galois) else 1
 
 
 def field_name(field: Finite | Galois) -> str:
-    """Красивое строковое имя поля: GF(p) или GF(p^m)."""
+    """Строковое представление имени поля [ GF(p) или GF(p^m) ]"""
     if isinstance(field, Galois):
         return f"GF({field.p}^{field.m})"
     return f"GF({field.p})"

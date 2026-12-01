@@ -43,6 +43,28 @@ class Finite(Field):
         _, inv, _ = self._extended_gcd(a, self.p)
         return inv % self.p
     
+    def find_subgroup_generator(self, q: int) -> int:
+        """Ищет генератор подгруппы
+
+        Аргументы:
+            q (int): Порядок подгруппы
+
+        Исключения:
+            ValueError: Некорректное q
+
+        Возвращает:
+            List[int]: Генератор подгруппы
+        """
+        if (self.p - 1) % q != 0:
+            raise ValueError("q должно делить p^m - 1")
+        
+        cofactor = (self.p - 1) // q
+        while True:
+            h = self.get_rnd()
+            g = self.pow(h, cofactor)
+            if g != 1:
+                return g
+    
     def get_rnd(self):
         return random.randint(1, self.p - 1)
         

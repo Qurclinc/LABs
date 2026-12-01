@@ -93,6 +93,28 @@ class Galois(Field):
             factors.append(temp)
         return factors
         
+    def find_subgroup_generator(self, q: int) -> List[int]:
+        """Ищет генератор подгруппы
+
+        Аргументы:
+            q (int): Порядок подгруппы
+
+        Исключения:
+            ValueError: Некорректное q
+
+        Возвращает:
+            List[int]: Генератор подгруппы
+        """
+        if (self.q - 1) % q != 0:
+            raise ValueError("q должно делить p^m - 1")
+        
+        cofactor = (self.q - 1) // q
+        while True:
+            h = self.get_rnd()
+            g = self.pow(h, cofactor)
+            if g != self.one:
+                return g
+        
     def _find_primitive(self) -> List[int]:
         """Находит примитивный элемент поля GF*(p^m). По аналогии с числами:
         факторизация порядка, проверка что случйно выбранный элемент удовлетворяет условиям.
